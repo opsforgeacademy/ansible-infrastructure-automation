@@ -143,13 +143,75 @@ ansible-playbook -i inventory.ini reusable_lab.yml --syntax-check -e target_env=
 ansible-playbook -i inventory.ini reusable_lab.yml -e target_env=staging
 git diff --check
 ```
-These are local simulation checks, not proof of production readiness. Actual merge-conflict practice and branch protection are future work.
+These are local simulation checks, not proof of production readiness. Actual merge-conflict practice is documented in Incident 3; branch protection remains future work.
+
+
+## Incident 3: Actual Git merge conflict and validation failure
+
+### Scenario
+Both developers branched from main (8081). Developer A pushed 9090; Developer B pushed 8082 (commit 98e58cb). A merge on Developer A reproduced a conflict. The exercise continued on lab/integration to preserve both feature branches.
+
+```mermaid
+flowchart TD
+ M[Main: 8081] --> A[Developer A: 9090]
+ M --> B[Developer B: 8082]
+ A --> I[Integration branch]
+ B --> I
+ I --> C[Same-line conflict]
+ C --> R[Resolve to 9090]
+ R --> V[Git and Ansible validation]
+ V --> K[Local merge commit ebe0529]
+```
+
+### Authentication troubleshooting
+Commit initially failed due to missing author identity; configuring name and email resolved it. HTTPS push encountered invalid credentials and HTTP 403 before succeeding. Exact permission correction was not verified. Author identity is separate from authentication; use least-privilege credentials and never commit tokens.
+
+### RCA and investigation
+Both developers changed the same line differently. Git cannot determine the correct business configuration. Fetch updates remote-tracking refs; pull also integrates changes according to configuration.
+```bash
+git fetch origin
+git status
+git diff
+git ls-files -u
+git show :1:vars/staging.yml
+git show :2:vars/staging.yml
+git show :3:vars/staging.yml
+```
+Observed stages: 1 base (8081), 2 ours (9090), 3 theirs (8082). The hashes are blob IDs. Use git merge --abort to cancel an unfinished merge; with a clean pre-merge tree this restores the previous state.
+
+### Resolution and validation incident
+On lab/integration created from Developer A, merge origin/lab/developer-b. The simulated decision retained 9090. Manually remove conflict markers and stage the file. The first staged check failed with `vars/staging.yml:4: leftover conflict marker`. Correcting and staging again cleared the check. Git add marks resolution but does not guarantee correctness.
+```bash
+git add vars/staging.yml
+git diff --cached --check
+git status
+ansible-playbook -i inventory.ini reusable_lab.yml --syntax-check -e target_env=staging
+ansible-playbook -i inventory.ini reusable_lab.yml -e target_env=staging
+git commit -m "Resolve staging port conflict between Developer A and B"
+```
+Verified syntax check and runtime: staging port 9090, ok=2 changed=0 unreachable=0 failed=0. Local merge commit ebe0529 created, working tree clean. Main configuration remains 8081. Integration push not confirmed. No actual Nginx deployment.
+
+### History and recovery
+Merge commits preserve both parents even if the resulting tree matches one parent.
+```bash
+git show --no-patch --pretty=raw HEAD
+git log --graph --oneline --all
+git diff HEAD^1 HEAD
+git diff HEAD^2 HEAD
+git show 98e58cb:vars/staging.yml
+```
+HEAD^2 denotes the second parent, not two generations back. Historical configuration can be retrieved read-only. For a future approved port change, edit the specific line, review, test and create a new commit. Restoring a whole historical file may overwrite unrelated changes. Recovery was discussed, not executed.
+
+### Prevention
+Coordinate overlapping tickets, use feature branches, peer review, protected main and CI checks. Check staged diffs for markers and whitespace, scan relevant files for residual markers, lint YAML, run syntax and runtime tests, and confirm the desired configuration with the owner. CI and branch protection are not implemented. Rebase and PR practice deferred.
+
 
 ## Progress
 - [x] Inventory, ad hoc commands, playbooks, register, debug, when, assert
 - [x] Variables and extra-variable precedence
 - [x] Dynamic variable selection: development and staging practical verification
 - [x] Git collaboration: identical untracked file synchronization
+- [x] Actual Git merge conflict, marker detection and local merge validation
 - [ ] Production execution output and pre-validation improvement
 - [ ] Inventory group_vars and host_vars
 - [ ] Facts, loops and dictionaries
