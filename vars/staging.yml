@@ -1,0 +1,4 @@
+---
+deployment_env: staging
+application_name: nginx
+application_port: 8081
