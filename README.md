@@ -13,10 +13,10 @@ flowchart TD
   B --> C{Select variable file}
   C --> D[Development: 8080]
   C --> P[Production: 80]
-  C --> S[Staging: file intentionally absent]
+  C --> S[Staging: 8081]
   D --> V[Display and validate configuration]
   P --> V
-  S --> F[Variable loading failure]
+  S --> V
   V --> L[Local managed node simulation]
 ```
 
@@ -28,6 +28,7 @@ reusable_lab.yml
 vars/
   development.yml
   production.yml
+  staging.yml
 .gitignore
 README.md
 ```
@@ -67,12 +68,17 @@ ansible-playbook -i inventory.ini reusable_lab.yml -e "target_env=development"
 ansible-playbook -i inventory.ini reusable_lab.yml -e "target_env=production"
 ansible-playbook -i inventory.ini reusable_lab.yml -e "target_env=staging"
 ```
-Expected: development port 8080, production port 80, staging fails because its file is absent. Runtime verification pending. target_env selects the file; deployment_env identifies its configuration. The assertion checks membership and matching identity, not file existence. File loading happens before task validation. For production, validate untrusted selectors before dynamic file inclusion and restrict extra variables and deployment permissions.
+Development (8080) and staging (8081) verified: ok=2, changed=0, failed=0. Production (80) output not yet verified. target_env selects the file; deployment_env identifies its configuration. The assertion checks membership and matching identity, not file existence. File loading happens before task validation. For production, validate untrusted selectors before dynamic file inclusion and restrict extra variables and deployment permissions.
+
+## Incident 1: Missing staging configuration
+
+Before staging.yml was added, staging execution failed in the first debug task with `application_name is undefined` (ok=0, failed=1). The assertion was never reached. Adding staging.yml with deployment_env: staging, application_name: nginx and application_port: 8081 resolved the incident without changing the playbook. Preventive improvement: validate the selector before loading configuration and validate required variables before consuming them. This improvement is pending.
 
 ## Progress
 - [x] Inventory, ad hoc commands, playbooks, register, debug, when, assert
 - [x] Variables and extra-variable precedence
-- [ ] Dynamic variable selection: practical verification
+- [x] Dynamic variable selection: development and staging practical verification
+- [ ] Production execution output and pre-validation improvement
 - [ ] Inventory group_vars and host_vars
 - [ ] Facts, loops and dictionaries
 - [ ] Packages, services, files and permissions
